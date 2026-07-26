@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ปักสุขใจ - Pro ถาวร Cloud</title>
+<style>
+:root{--green:#065f46;--bg:#f0fdf4;--mint:#a7f3d0;--red:#ef4444}
+*{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--green);padding:16px;margin:0;font-size:18px}
+.container{max-width:760px;margin:auto}h1{text-align:center;font-size:32px}.card{background:white;padding:24px;border-radius:24px;margin:20px 0;border:2px solid var(--mint);box-shadow:0 5px 18px #065f4612}
+label{display:block;font-weight:800;margin-bottom:12px;font-size:22px}input{width:100%;padding:16px;font-size:20px;border:2px solid #cbd5e1;border-radius:16px;margin-bottom:14px}.color-input{height:80px;padding:5px}
+.btn{width:100%;padding:18px;border-radius:16px;border:none;font-size:20px;font-weight:800;color:white;cursor:pointer;margin:6px 0;background:#10b981}
+.btn.secondary{background:#64748b}.btn.danger{background:var(--red);padding:12px}.item-box{background:#f1f5f9;padding:18px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0}.swatch{width:44px;height:44px;display:inline-block;border-radius:50%;vertical-align:middle;border:2px solid #fff;box-shadow:0 1px 5px #0003}.item-info{display:flex;align-items:center;gap:12px;font-weight:800}.preview{width:100%;max-height:420px;object-fit:contain;border-radius:16px;background:#f8fafc}.status{padding:12px 16px;border-radius:14px;background:#ecfdf5;margin:10px 0;font-weight:700}.status.error{background:#fef2f2;color:#991b1b}.hint{font-size:14px;color:#475569;line-height:1.5}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🪡 ปักสุขใจ <small>☁️ Cloud</small></h1>
+
+<div class="card">
+<label>⚙️ เชื่อมต่อฐานข้อมูล Cloud</label>
+<input id="supabase-url" type="url" placeholder="Supabase Project URL">
+<input id="supabase-key" type="password" placeholder="Supabase Anon Public Key">
+<button class="btn" onclick="connectCloud()">☁️ เชื่อมต่อ Supabase</button>
+<button class="btn secondary" onclick="clearConfig()">ล้างการตั้งค่า</button>
+<div id="status" class="status">ยังไม่ได้เชื่อมต่อ Cloud</div>
+<p class="hint">เวอร์ชันนี้เตรียมโครงสร้างสำหรับ Supabase Database + Storage และใช้ข้อมูลร่วมกันทุกอุปกรณ์ หลังตั้งค่า Supabase ตามคู่มือแล้ว ให้กรอก Project URL และ Anon Public Key ที่นี่</p>
+</div>
+
+<div class="card">
+<label>🎨 เพิ่มรหัสสีไหมปัก</label>
+<input type="text" id="color-code" placeholder="เช่น DMC 310">
+<input type="color" id="color-picker" class="color-input">
+<button class="btn" onclick="saveColor()">➕ เพิ่มรหัสสี</button>
+<div id="c-list"></div>
+</div>
+
+<div class="card">
+<label>📷 เพิ่มรูปภาพความคืบหน้า</label>
+<input type="file" id="img-input" accept="image/*">
+<div id="img-list"></div>
+</div>
+</div>
+
+<script>
+let config = JSON.parse(localStorage.getItem('paksukjai_supabase_config') || 'null');
+let localData = JSON.parse(localStorage.getItem('stitch_data') || '{"colors":[],"images":[]}');
+let supabaseClient = null;
+
+function setStatus(msg, error=false){
+ const el=document.getElementById('status'); el.textContent=msg; el.className='status'+(error?' error':'');
+}
+function loadConfig(){
+ if(config){document.getElementById('supabase-url').value=config.url||'';document.getElementById('supabase-key').value=config.key||'';}
+}
+async function connectCloud(){
+ const url=document.getElementById('supabase-url').value.trim();
+ const key=document.getElementById('supabase-key').value.trim();
+ if(!url||!key){setStatus('กรุณาใส่ Supabase URL และ Anon Public Key',true);return;}
+ config={url,key};localStorage.setItem('paksukjai_supabase_config',JSON.stringify(config));
+ setStatus('บันทึกการตั้งค่าแล้ว — กำลังเตรียมเชื่อมต่อ...');
+ if(window.supabase){
+   supabaseClient=window.supabase.createClient(url,key);
+   setStatus('เชื่อมต่อ Supabase Client แล้ว');
+   await loadCloudData();
+ } else setStatus('ไฟล์นี้เป็นโครงสร้างพร้อมเชื่อมต่อ กรุณาเปิดผ่านเวอร์ชันที่มี Supabase SDK',true);
+}
+function clearConfig(){localStorage.removeItem('paksukjai_supabase_config');config=null;document.getElementById('supabase-url').value='';document.getElementById('supabase-key').value='';setStatus('ล้างการตั้งค่าแล้ว');}
+async function loadCloudData(){
+ if(!supabaseClient)return;
+ try{
+  const {data,error}=await supabaseClient.from('colors').select('*').order('created_at',{ascending:true});
+  if(error)throw error;
+  localData.colors=(data||[]).map(x=>({id:x.id,code:x.code,hex:x.hex}));
+  const {data:imgs,error:e2}=await supabaseClient.from('images').select('*').order('created_at',{ascending:true});
+  if(e2)throw e2;
+  localData.images=(imgs||[]).map(x=>({id:x.id,url:x.url}));
+  updateUI();setStatus('☁️ โหลดข้อมูลจาก Cloud สำเร็จ');
+ }catch(e){setStatus('เชื่อมต่อฐานข้อมูลไม่สำเร็จ: '+e.message,true);}
+}
+async function saveColor(){
+ const code=document.getElementById('color-code').value.trim(),hex=document.getElementById('color-picker').value;
+ if(!code){alert('กรุณาใส่รหัสสี');return;}
+ if(!supabaseClient){localData.colors.push({code,hex});saveLocal();return;}
+ const {data,error}=await supabaseClient.from('colors').insert({code,hex}).select().single();
+ if(error){alert(error.message);return;}
+ localData.colors.push({id:data.id,code:data.code,hex:data.hex});document.getElementById('color-code').value='';updateUI();
+}
+async function delColor(i){
+ const item=localData.colors[i];
+ if(supabaseClient&&item.id){const {error}=await supabaseClient.from('colors').delete().eq('id',item.id);if(error){alert(error.message);return;}}
+ localData.colors.splice(i,1);saveLocal();
+}
+document.getElementById('img-input').onchange=async function(e){
+ const file=e.target.files[0];if(!file)return;
+ if(!supabaseClient){const reader=new FileReader();reader.onload=ev=>{localData.images.push({url:ev.target.result});saveLocal();};reader.readAsDataURL(file);return;}
+ try{
+  const path=Date.now()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+  const {error:upErr}=await supabaseClient.storage.from('progress-images').upload(path,file,{upsert:false});
+  if(upErr)throw upErr;
+  const {data:urlData}=supabaseClient.storage.from('progress-images').getPublicUrl(path);
+  const {data,error}=await supabaseClient.from('images').insert({url:urlData.publicUrl,storage_path:path}).select().single();
+  if(error)throw error;
+  localData.images.push({id:data.id,url:data.url});updateUI();setStatus('☁️ อัปโหลดรูปภาพสำเร็จ');
+ }catch(e){alert('อัปโหลดไม่สำเร็จ: '+e.message);}
+};
+async function delImage(i){
+ const item=localData.images[i];
+ if(supabaseClient&&item.id){
+  const {data}=await supabaseClient.from('images').select('storage_path').eq('id',item.id).single();
+  if(data?.storage_path)await supabaseClient.storage.from('progress-images').remove([data.storage_path]);
+  const {error}=await supabaseClient.from('images').delete().eq('id',item.id);
+  if(error){alert(error.message);return;}
+ }
+ localData.images.splice(i,1);saveLocal();
+}
+function saveLocal(){localStorage.setItem('stitch_data',JSON.stringify(localData));updateUI();}
+function updateUI(){
+ const c=document.getElementById('c-list');c.innerHTML='';
+ localData.colors.forEach((x,i)=>{c.innerHTML+=`<div class="item-box"><div class="item-info"><span class="swatch" style="background:${escapeHtml(x.hex)}"></span>${escapeHtml(x.code)}</div><button class="btn danger" onclick="delColor(${i})">ลบ</button></div>`});
+ const im=document.getElementById('img-list');im.innerHTML='';
+ localData.images.forEach((x,i)=>{im.innerHTML+=`<div class="item-box" style="display:block"><img class="preview" src="${escapeAttr(x.url)}"><button class="btn danger" onclick="delImage(${i})">ลบรูปภาพนี้</button></div>`});
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));}
+function escapeAttr(s){return String(s).replace(/"/g,'&quot;');}
+loadConfig();updateUI();
+</script>
+</body>
+</html>
